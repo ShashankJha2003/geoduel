@@ -7,7 +7,9 @@ import {
   RoundResultPayload,
   Coordinates,
 } from '../../../shared/types';
-import { Globe, Copy, Check, Users, Play, MapPin, Trophy } from 'lucide-react';
+import GuessMap from '@/components/GuessMap';
+import StreetViewer from '@/components/StreetViewer';
+import { Globe, Copy, Check, Users, Play, Trophy, Timer } from 'lucide-react';
 
 export default function GeoDuelApp() {
   const [username, setUsername] = useState('');
@@ -18,6 +20,7 @@ export default function GeoDuelApp() {
   const [copied, setCopied] = useState(false);
   const [mySocketId, setMySocketId] = useState<string>('');
   const [selectedCoords, setSelectedCoords] = useState<Coordinates | null>(null);
+  const [timeLeft, setTimeLeft] = useState<number>(60);
 
   useEffect(() => {
     const socket = socketService.connect();
@@ -62,6 +65,17 @@ export default function GeoDuelApp() {
       socketService.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (!room || room.status !== 'IN_PROGRESS' || !room.roundEndTime) return;
+
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((room.roundEndTime! - Date.now()) / 1000));
+      setTimeLeft(remaining);
+    }, 250);
+
+    return () => clearInterval(interval);
+  }, [room?.status, room?.roundEndTime]);
 
   const handleCreateRoom = () => {
     if (!username.trim()) return setError('Please enter a username first!');
@@ -185,6 +199,7 @@ export default function GeoDuelApp() {
 
   const playersList = Object.values(room.players);
   const me = room.players[mySocketId];
+  const isHost = room.hostId === mySocketId;
 
   if (room.status === 'WAITING') {
     return (
@@ -225,6 +240,9 @@ export default function GeoDuelApp() {
                   {p.id === mySocketId && (
                     <span className="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded">You</span>
                   )}
+                  {p.id === room.hostId && (
+                    <span className="text-xs bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded">Host</span>
+                  )}
                 </div>
                 <span className="text-xs text-slate-500">Player {idx + 1}</span>
               </div>
@@ -237,21 +255,27 @@ export default function GeoDuelApp() {
             )}
           </div>
 
-          <button
-            onClick={handleStartRound}
-            disabled={playersList.length < 2}
-            className="mt-8 w-full py-4 bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
-          >
-            {playersList.length < 2 ? 'Waiting for 2nd Player...' : 'Start 1v1 Duel!'}
-          </button>
+          {isHost ? (
+            <button
+              onClick={handleStartRound}
+              disabled={playersList.length < 2}
+              className="mt-8 w-full py-4 bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              {playersList.length < 2 ? 'Waiting for 2nd Player...' : 'Start 1v1 Duel!'}
+            </button>
+          ) : (
+            <div className="mt-8 w-full py-4 bg-slate-950 border border-slate-800 text-slate-400 text-sm font-medium rounded-xl text-center">
+              Waiting for host to start the game...
+            </div>
+          )}
         </div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex flex-col p-6">
-      <header className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-6 py-4 mb-6">
+    <main className="min-h-screen bg-slate-950 text-white flex flex-col p-4 md:p-6">
+      <header className="flex flex-wrap items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-6 py-3.5 mb-4 gap-4">
         <div className="flex items-center gap-3">
           <Globe className="w-6 h-6 text-emerald-400" />
           <span className="font-bold text-lg">Room: {room.roomId}</span>
@@ -259,6 +283,17 @@ export default function GeoDuelApp() {
             Round {room.currentRound} / {room.maxRounds}
           </span>
         </div>
+
+        {room.status === 'IN_PROGRESS' && (
+          <div className={`flex items-center gap-2 px-4 py-1.5 rounded-full font-mono font-bold text-sm border ${
+            timeLeft <= 10
+              ? 'bg-red-500/20 text-red-400 border-red-500/40 animate-pulse'
+              : 'bg-slate-950 text-amber-400 border-slate-800'
+          }`}>
+            <Timer className="w-4 h-4" />
+            <span>{timeLeft}s</span>
+          </div>
+        )}
 
         <div className="flex items-center gap-6">
           {playersList.map((p) => (
@@ -275,113 +310,115 @@ export default function GeoDuelApp() {
         </div>
       </header>
 
-      {room.status === 'IN_PROGRESS' && (
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col items-center justify-center text-center">
-            <MapPin className="w-12 h-12 text-emerald-400 mb-3" />
-            <h3 className="text-xl font-bold mb-2">360° Street View Container</h3>
-            <p className="text-slate-400 text-sm mb-4">
-              Mapillary Panorama Image ID: <code className="text-emerald-400">{room.currentImageId}</code>
-            </p>
-            <p className="text-xs text-slate-500 max-w-md">
-              (Notice in DevTools Network tab: the server ONLY sent the Image ID—the true lat/lng coordinates are hidden on the server!)
-            </p>
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 flex flex-col">
+          {room.status === 'IN_PROGRESS' ? (
+            <StreetViewer imageId={room.currentImageId} roundNumber={room.currentRound} />
+          ) : (
+            roundResults && (
+              <div className="flex-1 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center gap-3 mb-4">
+                    <Trophy className="w-8 h-8 text-amber-400" />
+                    <div>
+                      <h2 className="text-2xl font-extrabold">Round {roundResults.roundNumber} Breakdown</h2>
+                      <p className="text-slate-400 text-xs font-mono">
+                        🎯 True Coordinates: {roundResults.actualCoords.lat}, {roundResults.actualCoords.lng}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 my-6">
+                    {roundResults.playerResults.map((res) => (
+                      <div
+                        key={res.playerId}
+                        className="flex items-center justify-between p-4 bg-slate-950 border border-slate-800 rounded-xl"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-3.5 h-3.5 rounded-full ${
+                              res.playerId === mySocketId ? 'bg-emerald-400' : 'bg-cyan-400'
+                            }`}
+                          />
+                          <div>
+                            <div className="font-bold text-base">
+                              {res.username} {res.playerId === mySocketId && '(You)'}
+                            </div>
+                            <div className="text-xs text-slate-400">
+                              Distance from target:{' '}
+                              <span className="text-amber-400 font-mono">{res.distanceKm ?? 'No guess'} km</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-emerald-400 font-mono font-bold text-lg">
+                            +{res.pointsEarned} pts
+                          </div>
+                          <div className="text-xs text-slate-500 font-mono">Total: {res.totalScore} pts</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {room.currentRound < room.maxRounds ? (
+                  isHost ? (
+                    <button
+                      onClick={handleStartRound}
+                      className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl transition cursor-pointer"
+                    >
+                      Start Round {room.currentRound + 1} →
+                    </button>
+                  ) : (
+                    <div className="w-full py-4 bg-slate-950 border border-slate-800 text-slate-400 text-sm font-medium rounded-xl text-center">
+                      Waiting for host to start Round {room.currentRound + 1}...
+                    </div>
+                  )
+                ) : (
+                  <div className="text-center pt-3 border-t border-slate-800">
+                    <div className="text-xl font-extrabold text-amber-400 mb-3">
+                      🏆 Final Winner:{' '}
+                      {[...roundResults.playerResults].sort((a, b) => b.totalScore - a.totalScore)[0]?.username}!
+                    </div>
+                    <button
+                      onClick={() => window.location.reload()}
+                      className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 rounded-xl font-bold cursor-pointer"
+                    >
+                      Play Another 1v1 Duel
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+        </div>
+
+        <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+          <div className="flex-1 flex flex-col">
+            <GuessMap
+              selectedCoords={selectedCoords}
+              onSelectCoords={setSelectedCoords}
+              disabled={me?.hasLockedIn || room.status !== 'IN_PROGRESS'}
+              roundResults={roundResults}
+              mySocketId={mySocketId}
+            />
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
-            <div>
-              <h3 className="text-xl font-bold mb-2">Simulate Pin Drop (Test Game Loop)</h3>
-              <p className="text-slate-400 text-sm mb-6">
-                Pick a test city below to verify our WebSocket lock-in & Haversine distance engine before we mount the full-screen MapLibre canvas:
-              </p>
-
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { name: 'Paris Guess', coords: { lat: 48.85, lng: 2.30 } },
-                  { name: 'Tokyo Guess', coords: { lat: 35.68, lng: 139.76 } },
-                  { name: 'New York Guess', coords: { lat: 40.71, lng: -74.00 } },
-                  { name: 'Mumbai Guess', coords: { lat: 19.07, lng: 72.87 } },
-                ].map((city) => (
-                  <button
-                    key={city.name}
-                    onClick={() => setSelectedCoords(city.coords)}
-                    disabled={me?.hasLockedIn}
-                    className={`p-4 rounded-xl border text-left transition cursor-pointer ${
-                      selectedCoords?.lat === city.coords.lat
-                        ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="font-bold">{city.name}</div>
-                    <div className="text-xs text-slate-400 font-mono mt-1">
-                      {city.coords.lat}, {city.coords.lng}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
+          {room.status === 'IN_PROGRESS' && (
             <button
               onClick={handleLockGuess}
               disabled={!selectedCoords || me?.hasLockedIn}
-              className="mt-6 w-full py-4 bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl transition cursor-pointer"
+              className="mt-4 w-full py-4 bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl transition cursor-pointer"
             >
-              {me?.hasLockedIn ? 'Waiting for Opponent to Lock In...' : 'Lock In Guess'}
+              {me?.hasLockedIn
+                ? 'Locked In! Waiting for Opponent...'
+                : selectedCoords
+                ? 'Lock In Guess Pin'
+                : 'Click on the Map to Drop Pin'}
             </button>
-          </div>
-        </div>
-      )}
-
-      {room.status === 'ROUND_END' && roundResults && (
-        <div className="flex-1 bg-slate-900 border border-slate-800 rounded-2xl p-8 flex flex-col items-center justify-center max-w-2xl mx-auto w-full">
-          <Trophy className="w-12 h-12 text-amber-400 mb-3" />
-          <h2 className="text-2xl font-extrabold mb-1">Round {roundResults.roundNumber} Results</h2>
-          <p className="text-slate-400 text-sm mb-6 font-mono">
-            True Location: {roundResults.actualCoords.lat}, {roundResults.actualCoords.lng}
-          </p>
-
-          <div className="w-full space-y-3 mb-8">
-            {roundResults.playerResults.map((res) => (
-              <div
-                key={res.playerId}
-                className="flex items-center justify-between p-4 bg-slate-950 border border-slate-800 rounded-xl"
-              >
-                <div>
-                  <div className="font-bold text-lg">{res.username}</div>
-                  <div className="text-xs text-slate-400">
-                    Distance off: <span className="text-amber-400 font-mono">{res.distanceKm} km</span>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-emerald-400 font-mono font-bold text-lg">
-                    +{res.pointsEarned} pts
-                  </div>
-                  <div className="text-xs text-slate-500 font-mono">Total: {res.totalScore} pts</div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {room.currentRound < room.maxRounds ? (
-            <button
-              onClick={handleStartRound}
-              className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl transition cursor-pointer"
-            >
-              Start Round {room.currentRound + 1} →
-            </button>
-          ) : (
-            <div className="text-center">
-              <div className="text-xl font-bold text-amber-400 mb-4">🎉 Match Complete!</div>
-              <button
-                onClick={() => window.location.reload()}
-                className="px-8 py-3 bg-slate-800 hover:bg-slate-700 rounded-xl font-bold cursor-pointer"
-              >
-                Play Another Duel
-              </button>
-            </div>
           )}
         </div>
-      )}
+      </div>
     </main>
   );
 }

@@ -13,6 +13,7 @@ import {
   calculateScore,
   generateRoomCode,
   STARTER_LOCATIONS,
+  fetchMatchPanoramas,
 } from './gameUtils';
 
 const app = express();
@@ -22,16 +23,14 @@ app.use(express.json());
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*', // We will restrict this to our Vercel URL in production
+    origin: '*',
     methods: ['GET', 'POST'],
   },
 });
 
-// Server-side memory store: Room State + Secret Round Coordinates
 const rooms = new Map<string, RoomState>();
 const roomSecrets = new Map<string, RoundLocation[]>();
 
-// Health check endpoint for Render/Koyeb deployment
 app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', activeRooms: rooms.size });
 });
@@ -40,11 +39,12 @@ io.on('connection', (socket) => {
   console.log(`⚡ Client connected: ${socket.id}`);
 
   // 1. CREATE 1v1 LOBBY
-  socket.on('create_room', ({ username }: { username: string }, callback) => {
+  socket.on('create_room', async ({ username }: { username: string }, callback) => {
     const roomId = generateRoomCode();
 
     const initialRoomState: RoomState = {
       roomId,
+      hostId: socket.id,
       status: 'WAITING',
       currentRound: 0,
       maxRounds: 5,
@@ -62,10 +62,11 @@ io.on('connection', (socket) => {
     };
 
     rooms.set(roomId, initialRoomState);
-    roomSecrets.set(roomId, [...STARTER_LOCATIONS]);
+    const locations = await fetchMatchPanoramas(5);
+    roomSecrets.set(roomId, locations.length ? locations : [...STARTER_LOCATIONS]);
     socket.join(roomId);
 
-    console.log(`🏠 Room ${roomId} created by ${username}`);
+    console.log(`🏠 Room ${roomId} created by ${username} (host: ${socket.id})`);
     callback({ success: true, roomId, roomState: initialRoomState });
   });
 
@@ -98,23 +99,22 @@ io.on('connection', (socket) => {
     callback({ success: true, roomState: room });
   });
 
-  // 3. START MATCH / NEXT ROUND
+  // 3. START MATCH / NEXT ROUND (Host Only)
   socket.on('start_round', ({ roomId }: { roomId: string }) => {
     const room = rooms.get(roomId);
     const locations = roomSecrets.get(roomId);
     if (!room || !locations) return;
+    if (room.hostId !== socket.id) return;
 
     room.currentRound += 1;
     room.status = 'IN_PROGRESS';
-    room.roundEndTime = Date.now() + 60 * 1000; // 60-second round timer
+    room.roundEndTime = Date.now() + 60 * 1000;
 
-    // Reset player guess states for the new round
     Object.values(room.players).forEach((p) => {
       p.currentGuess = null;
       p.hasLockedIn = false;
     });
 
-    // Send ONLY the imageId to clients (keep actualCoords secret on server)
     const roundLocation = locations[room.currentRound - 1];
     room.currentImageId = roundLocation.imageId;
 
@@ -133,10 +133,8 @@ io.on('connection', (socket) => {
     player.currentGuess = coords;
     player.hasLockedIn = true;
 
-    // Notify opponent that this player locked in (without revealing their coordinates!)
     io.to(roomId).emit('player_locked_in', { playerId: socket.id });
 
-    // Check if ALL players in the room have locked in
     const allLocked = Object.values(room.players).every((p) => p.hasLockedIn);
     if (allLocked) {
       room.status = 'ROUND_END';
@@ -177,15 +175,19 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 5. HANDLE DISCONNECT
+  // 5. HANDLE DISCONNECT (Promote remaining player if host leaves)
   socket.on('disconnect', () => {
     rooms.forEach((room, roomId) => {
       if (room.players[socket.id]) {
         delete room.players[socket.id];
-        if (Object.keys(room.players).length === 0) {
+        const remainingIds = Object.keys(room.players);
+        if (remainingIds.length === 0) {
           rooms.delete(roomId);
           roomSecrets.delete(roomId);
         } else {
+          if (room.hostId === socket.id) {
+            room.hostId = remainingIds[0];
+          }
           io.to(roomId).emit('player_left', { playerId: socket.id, roomState: room });
         }
       }

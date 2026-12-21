@@ -6,7 +6,7 @@ export interface Coordinates {
 }
 
 export interface Player {
-  id: string;          // Socket ID
+  id: string;
   username: string;
   score: number;
   currentGuess: Coordinates | null;
@@ -14,18 +14,19 @@ export interface Player {
 }
 
 export interface RoundLocation {
-  imageId: string;     // Mapillary 360 panorama ID
-  actualCoords: Coordinates; // Kept secret on server until round ends!
+  imageId: string;
+  actualCoords: Coordinates;
 }
 
 export interface RoomState {
   roomId: string;
+  hostId: string;
   status: GameStatus;
   currentRound: number;
   maxRounds: number;
-  roundEndTime: number | null; // Unix timestamp (ms) for synchronized countdown
+  roundEndTime: number | null;
   players: Record<string, Player>;
-  currentImageId: string | null; // Safe to send to client
+  currentImageId: string | null;
 }
 
 export interface RoundResultPayload {
