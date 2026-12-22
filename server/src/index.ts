@@ -117,6 +117,7 @@ io.on('connection', (socket) => {
 
     const roundLocation = locations[room.currentRound - 1];
     room.currentImageId = roundLocation.imageId;
+    room.currentEmbedUrl = `https://maps.google.com/maps?layer=c&cbll=${roundLocation.actualCoords.lat},${roundLocation.actualCoords.lng}&cbp=12,0,0,0,0&output=svembed`;
 
     io.to(roomId).emit('round_started', room);
   });

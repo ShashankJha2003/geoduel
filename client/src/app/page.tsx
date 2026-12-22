@@ -313,7 +313,7 @@ export default function GeoDuelApp() {
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 flex flex-col">
           {room.status === 'IN_PROGRESS' ? (
-            <StreetViewer imageId={room.currentImageId} roundNumber={room.currentRound} />
+            <StreetViewer imageId={room.currentImageId} embedUrl={room.currentEmbedUrl} roundNumber={room.currentRound} />
           ) : (
             roundResults && (
               <div className="flex-1 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">

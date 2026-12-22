@@ -27,6 +27,7 @@ export interface RoomState {
   roundEndTime: number | null;
   players: Record<string, Player>;
   currentImageId: string | null;
+  currentEmbedUrl?: string | null;
 }
 
 export interface RoundResultPayload {
