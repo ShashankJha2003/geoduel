@@ -17,12 +17,19 @@ interface GuessMapProps {
   mySocketId?: string;
 }
 
-const STREET_TILES = [
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+// Direct Google Maps tiles (m = roadmap, y = hybrid satellite with labels)
+const GOOGLE_ROAD_TILES = [
+  'https://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}',
+  'https://mt1.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}',
+  'https://mt2.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}',
+  'https://mt3.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}',
 ];
 
-const SATELLITE_TILES = [
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+const GOOGLE_HYBRID_TILES = [
+  'https://mt0.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}',
+  'https://mt1.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}',
+  'https://mt2.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}',
+  'https://mt3.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}',
 ];
 
 export default function GuessMap({
@@ -46,30 +53,30 @@ export default function GuessMap({
       style: {
         version: 8,
         sources: {
-          'esri-street': {
+          'google-road': {
             type: 'raster',
-            tiles: STREET_TILES,
-            tileSize: 128, // Fetch higher-zoom tiles for sharp Retina rendering
-            attribution: 'Tiles © Esri',
+            tiles: GOOGLE_ROAD_TILES,
+            tileSize: 256,
+            attribution: '© Google Maps',
           },
-          'esri-satellite': {
+          'google-hybrid': {
             type: 'raster',
-            tiles: SATELLITE_TILES,
-            tileSize: 128,
-            attribution: 'Tiles © Esri',
+            tiles: GOOGLE_HYBRID_TILES,
+            tileSize: 256,
+            attribution: '© Google Maps',
           },
         },
         layers: [
           {
-            id: 'street-layer',
+            id: 'road-layer',
             type: 'raster',
-            source: 'esri-street',
+            source: 'google-road',
             layout: { visibility: 'visible' },
           },
           {
-            id: 'satellite-layer',
+            id: 'hybrid-layer',
             type: 'raster',
-            source: 'esri-satellite',
+            source: 'google-hybrid',
             layout: { visibility: 'none' },
           },
         ],
@@ -91,8 +98,8 @@ export default function GuessMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
-    map.setLayoutProperty('street-layer', 'visibility', mapMode === 'street' ? 'visible' : 'none');
-    map.setLayoutProperty('satellite-layer', 'visibility', mapMode === 'satellite' ? 'visible' : 'none');
+    map.setLayoutProperty('road-layer', 'visibility', mapMode === 'street' ? 'visible' : 'none');
+    map.setLayoutProperty('hybrid-layer', 'visibility', mapMode === 'satellite' ? 'visible' : 'none');
   }, [mapMode]);
 
   useEffect(() => {

@@ -36,23 +36,22 @@ export function generateRoomCode(): string {
   return code;
 }
 
-// Curated global coordinates with crisp Google Street View coverage
+// Paved city boulevard coordinates directly on Google Street View car routes
 export const STARTER_LOCATIONS: RoundLocation[] = [
-  { imageId: 'paris-1', actualCoords: { lat: 48.85837, lng: 2.29448 } },      // Eiffel Tower area, Paris
-  { imageId: 'tokyo-1', actualCoords: { lat: 35.6595, lng: 139.7005 } },      // Shibuya Crossing, Tokyo
-  { imageId: 'nyc-1', actualCoords: { lat: 40.758, lng: -73.9855 } },         // Times Square, New York
-  { imageId: 'london-1', actualCoords: { lat: 51.5007, lng: -0.1246 } },      // Westminster Bridge, London
-  { imageId: 'sydney-1', actualCoords: { lat: -33.8568, lng: 151.2153 } },    // Circular Quay, Sydney
-  { imageId: 'barcelona-1', actualCoords: { lat: 41.4036, lng: 2.1744 } },    // Sagrada Familia, Barcelona
-  { imageId: 'rome-1', actualCoords: { lat: 41.8902, lng: 12.4922 } },        // Colosseum, Rome
-  { imageId: 'amsterdam-1', actualCoords: { lat: 52.3676, lng: 4.9041 } },    // Canal Ring, Amsterdam
-  { imageId: 'sf-1', actualCoords: { lat: 37.8024, lng: -122.4058 } },        // Coit Tower / North Beach, SF
-  { imageId: 'singapore-1', actualCoords: { lat: 1.2868, lng: 103.8545 } },   // Merlion Park, Singapore
-  { imageId: 'dubai-1', actualCoords: { lat: 25.1972, lng: 55.2744 } },       // Downtown Dubai
-  { imageId: 'toronto-1', actualCoords: { lat: 43.6426, lng: -79.3871 } },    // CN Tower area, Toronto
-  { imageId: 'rio-1', actualCoords: { lat: -22.9711, lng: -43.1825 } },       // Copacabana, Rio
-  { imageId: 'capetown-1', actualCoords: { lat: -33.9036, lng: 18.4205 } },   // V&A Waterfront, Cape Town
-  { imageId: 'prague-1', actualCoords: { lat: 50.0865, lng: 14.4114 } },      // Charles Bridge, Prague
+  { imageId: 'paris-boulevard', actualCoords: { lat: 48.86029, lng: 2.29018 } },    // Quai Branly, Paris
+  { imageId: 'tokyo-crossing', actualCoords: { lat: 35.65948, lng: 139.70055 } },   // Shibuya Crossing, Tokyo
+  { imageId: 'nyc-7th-ave', actualCoords: { lat: 40.75773, lng: -73.98571 } },      // 7th Ave / Times Square, NYC
+  { imageId: 'london-bridge', actualCoords: { lat: 51.50089, lng: -0.12154 } },     // Westminster Bridge, London
+  { imageId: 'sydney-alfred', actualCoords: { lat: -33.86148, lng: 151.21089 } },   // Alfred St, Sydney
+  { imageId: 'barcelona-marina', actualCoords: { lat: 41.40417, lng: 2.17552 } },   // Carrer de Marina, Barcelona
+  { imageId: 'rome-imperial', actualCoords: { lat: 41.89135, lng: 12.49048 } },     // Via dei Fori Imperiali, Rome
+  { imageId: 'amsterdam-canal', actualCoords: { lat: 52.36889, lng: 4.88918 } },    // Keizersgracht, Amsterdam
+  { imageId: 'sf-lombard', actualCoords: { lat: 37.80071, lng: -122.41845 } },      // Hyde St / Lombard, SF
+  { imageId: 'singapore-fullerton', actualCoords: { lat: 1.28741, lng: 103.85426 } }, // Fullerton Rd, Singapore
+  { imageId: 'dubai-blvd', actualCoords: { lat: 25.19529, lng: 55.27688 } },        // Sheikh Mohammed bin Rashid Blvd
+  { imageId: 'toronto-front', actualCoords: { lat: 43.64455, lng: -79.38315 } },    // Front St W, Toronto
+  { imageId: 'rio-avenida', actualCoords: { lat: -22.97184, lng: -43.18461 } },     // Avenida Atlantica road (not beach sand)
+  { imageId: 'prague-square', actualCoords: { lat: 50.08694, lng: 14.41391 } },     // Krizovnicke namesti, Prague
 ];
 
 export async function fetchMatchPanoramas(count = 5): Promise<RoundLocation[]> {
