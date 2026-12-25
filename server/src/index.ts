@@ -30,6 +30,105 @@ const io = new Server(server, {
 
 const rooms = new Map<string, RoomState>();
 const roomSecrets = new Map<string, RoundLocation[]>();
+const roomTimers = new Map<string, NodeJS.Timeout>();
+
+function clearRoomTimer(roomId: string) {
+  const existing = roomTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    roomTimers.delete(roomId);
+  }
+}
+
+function startNextRound(roomId: string) {
+  const room = rooms.get(roomId);
+  const locations = roomSecrets.get(roomId);
+  if (!room || !locations) return;
+
+  clearRoomTimer(roomId);
+
+  room.currentRound += 1;
+  room.status = 'IN_PROGRESS';
+  room.roundEndTime = Date.now() + 60 * 1000;
+
+  Object.values(room.players).forEach((p) => {
+    p.currentGuess = null;
+    p.hasLockedIn = false;
+  });
+
+  const roundLocation = locations[room.currentRound - 1];
+  room.currentImageId = roundLocation.imageId;
+  room.currentEmbedUrl = `https://maps.google.com/maps?layer=c&cbll=${roundLocation.actualCoords.lat},${roundLocation.actualCoords.lng}&cbp=12,0,0,0,0&output=svembed`;
+
+  io.to(roomId).emit('round_started', room);
+
+  // Authoritative server-side round expiration timer
+  roomTimers.set(
+    roomId,
+    setTimeout(() => finalizeRound(roomId), 60 * 1000)
+  );
+}
+
+function finalizeRound(roomId: string) {
+  const room = rooms.get(roomId);
+  const locations = roomSecrets.get(roomId);
+  if (!room || !locations || room.status !== 'IN_PROGRESS') return;
+
+  clearRoomTimer(roomId);
+  room.status = 'ROUND_END';
+  const actualCoords = locations[room.currentRound - 1].actualCoords;
+
+  const playerResults = Object.values(room.players).map((p) => {
+    if (!p.currentGuess) {
+      return {
+        playerId: p.id,
+        username: p.username,
+        guessCoords: null,
+        distanceKm: null,
+        pointsEarned: 0,
+        totalScore: p.score,
+      };
+    }
+    const distanceKm = calculateHaversineDistance(actualCoords, p.currentGuess);
+    const pointsEarned = calculateScore(distanceKm);
+    p.score += pointsEarned;
+
+    return {
+      playerId: p.id,
+      username: p.username,
+      guessCoords: p.currentGuess,
+      distanceKm,
+      pointsEarned,
+      totalScore: p.score,
+    };
+  });
+
+  const resultPayload: RoundResultPayload = {
+    roundNumber: room.currentRound,
+    actualCoords,
+    playerResults,
+  };
+
+  io.to(roomId).emit('round_results', { roomState: room, results: resultPayload });
+
+  // Automatically advance to the next round after showing breakdown (5s) + popup (3s)
+  if (room.currentRound < room.maxRounds) {
+    roomTimers.set(
+      roomId,
+      setTimeout(() => {
+        if (!rooms.has(roomId)) return;
+        io.to(roomId).emit('round_transition', { nextRound: room.currentRound + 1 });
+
+        roomTimers.set(
+          roomId,
+          setTimeout(() => {
+            if (rooms.has(roomId)) startNextRound(roomId);
+          }, 3000)
+        );
+      }, 5000)
+    );
+  }
+}
 
 app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', activeRooms: rooms.size });
@@ -38,7 +137,6 @@ app.get('/health', (_req, res) => {
 io.on('connection', (socket) => {
   console.log(`⚡ Client connected: ${socket.id}`);
 
-  // 1. CREATE 1v1 LOBBY
   socket.on('create_room', async ({ username }: { username: string }, callback) => {
     const roomId = generateRoomCode();
 
@@ -70,14 +168,11 @@ io.on('connection', (socket) => {
     callback({ success: true, roomId, roomState: initialRoomState });
   });
 
-  // 2. JOIN 1v1 LOBBY
   socket.on('join_room', ({ roomId, username }: { roomId: string; username: string }, callback) => {
     const cleanCode = roomId.trim().toUpperCase();
     const room = rooms.get(cleanCode);
 
-    if (!room) {
-      return callback({ success: false, error: 'Lobby not found.' });
-    }
+    if (!room) return callback({ success: false, error: 'Lobby not found.' });
     if (Object.keys(room.players).length >= 2) {
       return callback({ success: false, error: 'Lobby is already full (1v1 max).' });
     }
@@ -99,34 +194,16 @@ io.on('connection', (socket) => {
     callback({ success: true, roomState: room });
   });
 
-  // 3. START MATCH / NEXT ROUND (Host Only)
+  // Only the host can start the initial duel (subsequent rounds auto-advance)
   socket.on('start_round', ({ roomId }: { roomId: string }) => {
     const room = rooms.get(roomId);
-    const locations = roomSecrets.get(roomId);
-    if (!room || !locations) return;
-    if (room.hostId !== socket.id) return;
-
-    room.currentRound += 1;
-    room.status = 'IN_PROGRESS';
-    room.roundEndTime = Date.now() + 60 * 1000;
-
-    Object.values(room.players).forEach((p) => {
-      p.currentGuess = null;
-      p.hasLockedIn = false;
-    });
-
-    const roundLocation = locations[room.currentRound - 1];
-    room.currentImageId = roundLocation.imageId;
-    room.currentEmbedUrl = `https://maps.google.com/maps?layer=c&cbll=${roundLocation.actualCoords.lat},${roundLocation.actualCoords.lng}&cbp=12,0,0,0,0&output=svembed`;
-
-    io.to(roomId).emit('round_started', room);
+    if (!room || room.hostId !== socket.id || room.currentRound !== 0) return;
+    startNextRound(roomId);
   });
 
-  // 4. LOCK IN GUESS
   socket.on('submit_guess', ({ roomId, coords }: { roomId: string; coords: Coordinates }) => {
     const room = rooms.get(roomId);
-    const locations = roomSecrets.get(roomId);
-    if (!room || !locations || room.status !== 'IN_PROGRESS') return;
+    if (!room || room.status !== 'IN_PROGRESS') return;
 
     const player = room.players[socket.id];
     if (!player || player.hasLockedIn) return;
@@ -138,51 +215,30 @@ io.on('connection', (socket) => {
 
     const allLocked = Object.values(room.players).every((p) => p.hasLockedIn);
     if (allLocked) {
-      room.status = 'ROUND_END';
-      const actualCoords = locations[room.currentRound - 1].actualCoords;
+      finalizeRound(roomId);
+      return;
+    }
 
-      const playerResults = Object.values(room.players).map((p) => {
-        if (!p.currentGuess) {
-          return {
-            playerId: p.id,
-            username: p.username,
-            guessCoords: null,
-            distanceKm: null,
-            pointsEarned: 0,
-            totalScore: p.score,
-          };
-        }
-        const distanceKm = calculateHaversineDistance(actualCoords, p.currentGuess);
-        const pointsEarned = calculateScore(distanceKm);
-        p.score += pointsEarned;
-
-        return {
-          playerId: p.id,
-          username: p.username,
-          guessCoords: p.currentGuess,
-          distanceKm,
-          pointsEarned,
-          totalScore: p.score,
-        };
-      });
-
-      const resultPayload: RoundResultPayload = {
-        roundNumber: room.currentRound,
-        actualCoords,
-        playerResults,
-      };
-
-      io.to(roomId).emit('round_results', { roomState: room, results: resultPayload });
+    // Cut remaining round timer to 10s if more than 10s left
+    const timeRemainingMs = (room.roundEndTime ?? 0) - Date.now();
+    if (timeRemainingMs > 10 * 1000) {
+      room.roundEndTime = Date.now() + 10 * 1000;
+      clearRoomTimer(roomId);
+      roomTimers.set(
+        roomId,
+        setTimeout(() => finalizeRound(roomId), 10 * 1000)
+      );
+      io.to(roomId).emit('timer_updated', { roundEndTime: room.roundEndTime });
     }
   });
 
-  // 5. HANDLE DISCONNECT (Promote remaining player if host leaves)
   socket.on('disconnect', () => {
     rooms.forEach((room, roomId) => {
       if (room.players[socket.id]) {
         delete room.players[socket.id];
         const remainingIds = Object.keys(room.players);
         if (remainingIds.length === 0) {
+          clearRoomTimer(roomId);
           rooms.delete(roomId);
           roomSecrets.delete(roomId);
         } else {

@@ -16,6 +16,7 @@ export default function GeoDuelApp() {
   const [joinCode, setJoinCode] = useState('');
   const [room, setRoom] = useState<RoomState | null>(null);
   const [roundResults, setRoundResults] = useState<RoundResultPayload | null>(null);
+  const [transitionRound, setTransitionRound] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [mySocketId, setMySocketId] = useState<string>('');
@@ -34,9 +35,18 @@ export default function GeoDuelApp() {
     });
 
     socket.on('round_started', (updatedRoom: RoomState) => {
+      setTransitionRound(null);
       setRoundResults(null);
       setSelectedCoords(null);
       setRoom({ ...updatedRoom });
+    });
+
+    socket.on('timer_updated', ({ roundEndTime }: { roundEndTime: number }) => {
+      setRoom((prev) => (prev ? { ...prev, roundEndTime } : prev));
+    });
+
+    socket.on('round_transition', ({ nextRound }: { nextRound: number }) => {
+      setTransitionRound(nextRound);
     });
 
     socket.on('player_locked_in', ({ playerId }: { playerId: string }) => {
@@ -72,7 +82,7 @@ export default function GeoDuelApp() {
     const interval = setInterval(() => {
       const remaining = Math.max(0, Math.ceil((room.roundEndTime! - Date.now()) / 1000));
       setTimeLeft(remaining);
-    }, 250);
+    }, 200);
 
     return () => clearInterval(interval);
   }, [room?.status, room?.roundEndTime]);
@@ -274,7 +284,20 @@ export default function GeoDuelApp() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex flex-col p-4 md:p-6">
+    <main className="relative min-h-screen bg-slate-950 text-white flex flex-col p-4 md:p-6">
+      {/* Automatic Between-Round Popup Overlay */}
+      {transitionRound && (
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex flex-col items-center justify-center">
+          <p className="text-sm uppercase tracking-widest text-emerald-400 font-semibold mb-2">
+            Get Ready
+          </p>
+          <h2 className="text-6xl font-extrabold tracking-tight animate-bounce">
+            Round {transitionRound}
+          </h2>
+          <p className="text-slate-400 text-sm mt-3">Starting automatically...</p>
+        </div>
+      )}
+
       <header className="flex flex-wrap items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-6 py-3.5 mb-4 gap-4">
         <div className="flex items-center gap-3">
           <Globe className="w-6 h-6 text-emerald-400" />
@@ -362,18 +385,9 @@ export default function GeoDuelApp() {
                 </div>
 
                 {room.currentRound < room.maxRounds ? (
-                  isHost ? (
-                    <button
-                      onClick={handleStartRound}
-                      className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl transition cursor-pointer"
-                    >
-                      Start Round {room.currentRound + 1} →
-                    </button>
-                  ) : (
-                    <div className="w-full py-4 bg-slate-950 border border-slate-800 text-slate-400 text-sm font-medium rounded-xl text-center">
-                      Waiting for host to start Round {room.currentRound + 1}...
-                    </div>
-                  )
+                  <div className="w-full py-4 bg-slate-950 border border-slate-800 text-slate-300 text-sm font-medium rounded-xl text-center">
+                    Next round starting automatically...
+                  </div>
                 ) : (
                   <div className="text-center pt-3 border-t border-slate-800">
                     <div className="text-xl font-extrabold text-amber-400 mb-3">
