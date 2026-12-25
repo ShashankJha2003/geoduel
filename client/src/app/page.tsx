@@ -13,6 +13,11 @@ import { Globe, Copy, Check, Users, Play, Trophy, Timer } from 'lucide-react';
 
 export default function GeoDuelApp() {
   const [username, setUsername] = useState('');
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem('geoduel_username');
+    if (saved) setUsername(saved);
+  }, []);
   const [joinCode, setJoinCode] = useState('');
   const [room, setRoom] = useState<RoomState | null>(null);
   const [roundResults, setRoundResults] = useState<RoundResultPayload | null>(null);
@@ -164,9 +169,9 @@ export default function GeoDuelApp() {
               </label>
               <input
                 type="text"
-                placeholder="e.g., Shashank"
+                placeholder="e.g., Alex"
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => { setUsername(e.target.value); window.localStorage.setItem('geoduel_username', e.target.value); }}
                 className="w-full px-4 py-3 bg-slate-950 border border-slate-800 rounded-xl focus:outline-none focus:border-emerald-500 text-white"
               />
             </div>
